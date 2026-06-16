@@ -286,3 +286,12 @@
 - **Not/risk:** Gercek GIF binary dosyasi henuz repoda yok; README `docs/assets/flowforge-pod-kill-demo.gif` slotunu ve `scripts/chaos-pod-kill.sh` ile beklenen kayit akisini tanimliyor. 5.3 ADR dosyalari sonraki gorev olarak duruyor; README bu nedenle ADR setini "planned" olarak isaretliyor.
 
 ---
+
+## 2026-06-16 — Görev 5.3: Architecture Decision Records
+- **Yapılan:** `docs/adr/` altina uc accepted ADR eklendi: choreography saga secimi, transactional outbox secimi ve SQL-backed queue vs Kafka olcek trade-off analizi. README Architecture ve Design docs bolumlerindeki ADR referanslari gercek dosya linklerine cevrildi.
+- **Yapılan:** Grafana/metrics icin D-012 kapsam disi karari `.ai/DECISIONS.md` icine eklendi. 5.4 backlog maddesi `[~]` olarak "kapsam disi" notuyla kapatildi; README deliberately-out-of-scope listesine logs-first Elasticsearch observability tercihi eklendi.
+- **Dokunulan dosyalar:** yeni: `docs/adr/001-choreography-vs-orchestration-sagas.md`, `docs/adr/002-outbox-vs-direct-publish.md`, `docs/adr/003-sql-backed-queue-vs-kafka.md`, `.ai/sessions/2026-06-16-gorev-5.3.md` | degisen: `README.md`, `.ai/BACKLOG.md`, `.ai/DECISIONS.md`, `.ai/PROGRESS.md`
+- **Doğrulama:** `git diff --check` ✅; README ADR link hedefleri `Test-Path` ile dogrulandi ✅; `dotnet build .\flowforge.sln -warnaserror` ✅; `dotnet test .\tests\FlowForge.UnitTests\FlowForge.UnitTests.csproj --no-build` ✅ — 7 test.
+- **Not/risk:** 5.4 icin Grafana dashboard JSON'i uretilmedi; D-012 ile bilincli kapsam disi birakildi.
+
+---

@@ -17,7 +17,7 @@
 | Multi-step failure | **Choreography Saga** with reverse compensation chain |
 | Worker crash | Consumer-group rebalancing + heartbeat-based zombie recovery |
 | Searchable history | Structured logs → Elasticsearch (monthly indices) |
-| Operations | OpenTelemetry traces across Kafka hops, Prometheus + Grafana |
+| Operations | Logs-first observability with structured worker logs → Elasticsearch + Kibana |
 | Scale | Kubernetes HPA (2→6 workers under load) |
 | Confidence | xUnit + **Testcontainers** integration tests (real Kafka & Postgres in tests) |
 
@@ -40,6 +40,12 @@ flowchart LR
 ```
 
 The key ordering rule is simple and deliberate: **work + inbox + outbox commit first, Kafka offset commit last**. That gives FlowForge at-least-once delivery without pretending to be exactly-once; duplicate delivery is handled by the inbox table and idempotent step execution.
+
+Architecture decision records:
+
+- [ADR-001 — Choreography vs. orchestration sagas](docs/adr/001-choreography-vs-orchestration-sagas.md)
+- [ADR-002 — Outbox vs. direct publish](docs/adr/002-outbox-vs-direct-publish.md)
+- [ADR-003 — SQL-backed queue vs. Kafka: what changes at which scale](docs/adr/003-sql-backed-queue-vs-kafka.md)
 
 ## Demo GIF
 
@@ -112,25 +118,26 @@ Critical integration tests:
 
 ## Design docs
 
-See [`docs/architecture.md`](docs/architecture.md) for the full design. The planned ADR set in [`docs/adr/`](docs/adr) captures the three decisions that shape the system:
+See [`docs/architecture.md`](docs/architecture.md) for the full design. The accepted ADR set in [`docs/adr/`](docs/adr) captures the three decisions that shape the system:
 
-- ADR-001 — Choreography vs. orchestration sagas
-- ADR-002 — Outbox vs. direct publish
-- ADR-003 — SQL-backed queue vs. Kafka: what changes at which scale
+- [ADR-001 — Choreography vs. orchestration sagas](docs/adr/001-choreography-vs-orchestration-sagas.md)
+- [ADR-002 — Outbox vs. direct publish](docs/adr/002-outbox-vs-direct-publish.md)
+- [ADR-003 — SQL-backed queue vs. Kafka: what changes at which scale](docs/adr/003-sql-backed-queue-vs-kafka.md)
 
 ## Project status
 
 Current status: Phase 5 polish is in progress. The runtime path is implemented
 through Kafka, Outbox, retry/DLQ, saga compensation, Elasticsearch indexing,
-Kubernetes manifests, HPA, and failover scripts. The remaining polish work is
-ADR files, Grafana dashboard JSONs, and the final `v0.5` tag.
+Kubernetes manifests, HPA, failover scripts, and ADRs. The remaining polish work
+is the final `v0.5` tag.
 
 Development is AI-assisted under a strict protocol: task backlog, append-only
 progress log, and decision records live in [`.ai/`](.ai) — kept in the repo
 deliberately, as a record of *how* the system was built, not just what.
 
 **Deliberately out of scope:** authentication, exactly-once semantics
-(at-least-once + idempotency is the honest model), schema registry.
+(at-least-once + idempotency is the honest model), schema registry,
+metrics/tracing — logs-first observability via Elasticsearch was chosen for this run-based workload.
 
 ## License
 

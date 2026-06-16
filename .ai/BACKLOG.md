@@ -40,6 +40,6 @@
 ## Faz 5 — CI + Cila
 - [x] 5.1 GitHub Actions (build+unit her push, integration nightly)
 - [x] 5.2 README: diyagram + GIF + test listesi
-- [ ] 5.3 3 ADR (choreography, outbox, sql-queue-vs-kafka)
-- [ ] 5.4 Grafana dashboard JSON'ları
+- [x] 5.3 3 ADR (choreography, outbox, sql-queue-vs-kafka)
+- [~] 5.4 Grafana dashboard JSON'ları [kapsam dışı — bkz. DECISIONS.md D-012]
 - [ ] **Faz 5 kapanış:** CI badge yeşil → `git tag v0.5`

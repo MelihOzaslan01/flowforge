@@ -94,3 +94,10 @@
 - **Alternatifler:** Stale step'in devralan worker'da yeniden çalıştırılması reddedildi. Bu seçenek 2.6'da kapatılan duplicate-execution yarış penceresini geri açar; at-most-once adım çalıştırma garantisi, run kurtarma estetiğinden önceliklidir.
 - **Etki:** Kod davranışı değişmez. `.ai/BACKLOG.md` Faz 4 kapanış metni ve `k8s/README-k8s.md` failover demo açıklaması netleştirilir.
 - **Durum:** ✅ Onaylandı
+
+## D-012 — 2026-06-16 — Metrics/Grafana kapsam dışı
+- **Bağlam:** Faz 5'te Grafana dashboard JSON'ları planlanmıştı. Ancak mevcut workload run-based, düşük frekanslı ve çok adımlı; temel gözlem soruları run timeline'ı, step durumu, retry/DLQ ve compensation zinciri etrafında dönüyor.
+- **Karar:** Metrics/Grafana kapsam dışı bırakıldı. Bu workload için run-bazlı timeline gözlemi Elasticsearch ile karşılandı; metric katmanı mevcut sorulara yeni cevap getirmiyor.
+- **Alternatifler:** `prometheus-net` + Grafana dashboard eklemek düşünüldü; yaklaşık yarım günlük iş ile throughput, latency ve lag panelleri üretilebilirdi. Reddedildi, çünkü mülakat/öğrenme değeri marjinal ve sistemin zaten gösterdiği reliability kararlarına anlamlı yeni kanıt eklemiyor.
+- **Etki:** Kod davranışı değişmez. `.ai/BACKLOG.md` içinde 5.4 kapsam dışı olarak kapatılır; README deliberately-out-of-scope listesi logs-first observability kararını açıklar. İleride yük profili değişirse bu karar yeniden açılır.
+- **Durum:** ⏳ İnceleme bekliyor
