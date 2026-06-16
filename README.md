@@ -1,12 +1,11 @@
 ﻿# FlowForge
 
 [![build-and-unit](https://github.com/MelihOzaslan01/flowforge/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/MelihOzaslan01/flowforge/actions/workflows/ci.yml)
+[![integration](https://github.com/MelihOzaslan01/flowforge/actions/workflows/integration.yml/badge.svg)](https://github.com/MelihOzaslan01/flowforge/actions/workflows/integration.yml)
 
 > **Distributed Job Orchestration Platform** — a from-scratch implementation of Kafka, the Outbox Pattern, choreography Sagas, and Kubernetes-based failover in .NET 9.
 >
 > I previously designed and ran a production orchestrator on a single-server, SQL-backed queue (80+ RPA bots). FlowForge is my redesign of the **same problem for distributed scale** — built to learn the trade-offs by living them, not by reading about them.
-
-<!-- Faz 4 sonrası: buraya chaos demo GIF'i (pod kill → job survives) -->
 
 ## What it demonstrates
 
@@ -21,6 +20,48 @@
 | Operations | OpenTelemetry traces across Kafka hops, Prometheus + Grafana |
 | Scale | Kubernetes HPA (2→6 workers under load) |
 | Confidence | xUnit + **Testcontainers** integration tests (real Kafka & Postgres in tests) |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    User["Dashboard / REST client"] -->|HTTP| ControlPlane["ControlPlane API\n.NET 9 + Blazor"]
+    ControlPlane -->|transactional write| ControlDb[("PostgreSQL\ncontrol_db")]
+    ControlPlane -->|OutboxPublisher| Kafka["Kafka KRaft\nflowforge.job.events"]
+    Kafka -->|consumer group: flowforge-workers| Worker["Worker replicas\nretry + DLQ + saga"]
+    Worker -->|transactional write| WorkerDb[("PostgreSQL\nworker_db\ninbox + outbox")]
+    Worker -->|OutboxPublisher| Kafka
+    Kafka -->|projection group| ControlPlane
+    Worker -->|structured logs| LogTopic["Kafka\nflowforge.job.logs"]
+    LogTopic -->|bulk indexing| LogIndexer["LogIndexer"]
+    LogIndexer --> Elasticsearch[("Elasticsearch\nflowforge-logs-*")]
+    Elasticsearch --> Kibana["Kibana timeline"]
+    Worker -.->|HPA + pod kill demo| K8s["k3d / Kubernetes"]
+```
+
+The key ordering rule is simple and deliberate: **work + inbox + outbox commit first, Kafka offset commit last**. That gives FlowForge at-least-once delivery without pretending to be exactly-once; duplicate delivery is handled by the inbox table and idempotent step execution.
+
+## Demo GIF
+
+The Kubernetes failover demo is recorded from:
+
+```bash
+./scripts/chaos-pod-kill.sh
+```
+
+Expected result: a worker pod is deleted while step 2 is running, Kafka rebalances the partition, and the run ends as either `Completed` or `Failed` with the reverse compensation chain fully recorded.
+
+GIF slot for the repository front page:
+
+```text
+docs/assets/flowforge-pod-kill-demo.gif
+```
+
+Once the GIF is captured, place it at that path and replace this block with:
+
+```markdown
+![FlowForge pod kill failover demo](docs/assets/flowforge-pod-kill-demo.gif)
+```
 
 ## Quick start
 
@@ -51,10 +92,27 @@ runId : "014b84f8-8b30-484d-b1d5-ca131f7b4e41"
 level : "Error" or message : "compensated"
 ```
 
-## Architecture
+## Tests
 
-See [`docs/architecture.md`](docs/architecture.md) for the full design and
-[`docs/adr/`](docs/adr) for the key decisions:
+FlowForge keeps tests close to the reliability promises it makes:
+
+| Command | What it proves |
+|---|---|
+| `dotnet build ./flowforge.sln -warnaserror` | The whole solution builds cleanly with warnings treated as errors. |
+| `dotnet test ./tests/FlowForge.UnitTests/FlowForge.UnitTests.csproj --no-build` | Contract serialization, retry behavior, DLQ payloads, compensation chain logic, and worker log payloads stay stable. |
+| `dotnet test ./tests/FlowForge.IntegrationTests/FlowForge.IntegrationTests.csproj --no-build` | Real Kafka + PostgreSQL flows work through Testcontainers. |
+| `docker compose up -d --build && ./scripts/smoke.sh` | A local end-to-end run reaches `Completed`. |
+| `./scripts/chaos-pod-kill.sh` | Kubernetes failover survives a worker pod deletion during a running step. |
+
+Critical integration tests:
+
+- `Outbox_event_survives_kafka_downtime`
+- `Duplicate_message_is_processed_exactly_once`
+- `Failed_step_triggers_full_compensation_chain`
+
+## Design docs
+
+See [`docs/architecture.md`](docs/architecture.md) for the full design. The planned ADR set in [`docs/adr/`](docs/adr) captures the three decisions that shape the system:
 
 - ADR-001 — Choreography vs. orchestration sagas
 - ADR-002 — Outbox vs. direct publish
@@ -62,11 +120,14 @@ See [`docs/architecture.md`](docs/architecture.md) for the full design and
 
 ## Project status
 
-Current status: Phase 1 scaffolding is in progress. The repository is built in
-phases, each independently runnable once its tag is cut — see tags `v0.1`–`v0.5`.
+Current status: Phase 5 polish is in progress. The runtime path is implemented
+through Kafka, Outbox, retry/DLQ, saga compensation, Elasticsearch indexing,
+Kubernetes manifests, HPA, and failover scripts. The remaining polish work is
+ADR files, Grafana dashboard JSONs, and the final `v0.5` tag.
+
 Development is AI-assisted under a strict protocol: task backlog, append-only
-progress log, and mandatory decision records live in [`.ai/`](.ai) — kept in
-the repo deliberately, as a record of *how* the system was built, not just what.
+progress log, and decision records live in [`.ai/`](.ai) — kept in the repo
+deliberately, as a record of *how* the system was built, not just what.
 
 **Deliberately out of scope:** authentication, exactly-once semantics
 (at-least-once + idempotency is the honest model), schema registry.

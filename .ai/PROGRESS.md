@@ -278,3 +278,11 @@
 - **Not/risk:** Integration manual run sonucu hala kullanici tarafindan Actions UI'da tetiklenip raporlanacak.
 
 ---
+
+## 2026-06-16 — Görev 5.2: README diyagram, GIF slotu ve test listesi
+- **Yapılan:** Kullanici 5.1'in tamamlandigini bildirdigi icin backlog'da 5.1 `[x]` yapildi. README vitrin bolumu guncellendi: `integration` badge'i eklendi, Mermaid mimari diyagrami README icine tasindi, Kubernetes pod kill demosu icin GIF slotu ve kayit komutu eklendi, test komutlari ile kritik integration test isimleri ayri bir `Tests` bolumunde listelendi. Proje durumu Phase 5 polish seviyesine cekildi.
+- **Dokunulan dosyalar:** yeni: `docs/assets/.gitkeep`, `.ai/sessions/2026-06-16-gorev-5.2.md` | degisen: `README.md`, `.ai/BACKLOG.md`, `.ai/PROGRESS.md`
+- **Doğrulama:** `git diff --check` ✅; `dotnet build .\flowforge.sln -warnaserror` ✅; `dotnet test .\tests\FlowForge.UnitTests\FlowForge.UnitTests.csproj --no-build` ✅ — 7 test.
+- **Not/risk:** Gercek GIF binary dosyasi henuz repoda yok; README `docs/assets/flowforge-pod-kill-demo.gif` slotunu ve `scripts/chaos-pod-kill.sh` ile beklenen kayit akisini tanimliyor. 5.3 ADR dosyalari sonraki gorev olarak duruyor; README bu nedenle ADR setini "planned" olarak isaretliyor.
+
+---
