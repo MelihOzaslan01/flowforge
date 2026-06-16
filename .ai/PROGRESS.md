@@ -295,3 +295,11 @@
 - **Not/risk:** 5.4 icin Grafana dashboard JSON'i uretilmedi; D-012 ile bilincli kapsam disi birakildi.
 
 ---
+
+## 2026-06-16 — Faz 5 kapanış
+- **Yapılan:** Faz 5 kapanis satiri `[x]` yapildi. README proje durumu `v0.5` hazirligina cekildi. 5.4 Grafana dashboard JSON'lari D-012 geregi kapsam disi kaldigi icin ek is uretilmedi.
+- **Dokunulan dosyalar:** yeni: `.ai/sessions/2026-06-16-faz-5-kapanis.md` | degisen: `README.md`, `.ai/BACKLOG.md`, `.ai/PROGRESS.md`
+- **Doğrulama:** `git diff --check` ✅; `dotnet build .\flowforge.sln -warnaserror` ✅; `dotnet test .\tests\FlowForge.UnitTests\FlowForge.UnitTests.csproj --no-build` ✅ — 7 test; `git tag v0.5` ✅.
+- **Not/risk:** Push kullanici istegiyle yapildi; tag ve branch origin'e gonderilecek.
+
+---

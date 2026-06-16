@@ -42,4 +42,4 @@
 - [x] 5.2 README: diyagram + GIF + test listesi
 - [x] 5.3 3 ADR (choreography, outbox, sql-queue-vs-kafka)
 - [~] 5.4 Grafana dashboard JSON'ları [kapsam dışı — bkz. DECISIONS.md D-012]
-- [ ] **Faz 5 kapanış:** CI badge yeşil → `git tag v0.5`
+- [x] **Faz 5 kapanış:** CI badge yeşil → `git tag v0.5`

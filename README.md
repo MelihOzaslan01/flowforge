@@ -126,10 +126,10 @@ See [`docs/architecture.md`](docs/architecture.md) for the full design. The acce
 
 ## Project status
 
-Current status: Phase 5 polish is in progress. The runtime path is implemented
-through Kafka, Outbox, retry/DLQ, saga compensation, Elasticsearch indexing,
-Kubernetes manifests, HPA, failover scripts, and ADRs. The remaining polish work
-is the final `v0.5` tag.
+Current status: Phase 5 is complete and the project is ready at tag `v0.5`.
+The runtime path is implemented through Kafka, Outbox, retry/DLQ, saga
+compensation, Elasticsearch indexing, Kubernetes manifests, HPA, failover
+scripts, CI, README polish, and ADRs.
 
 Development is AI-assisted under a strict protocol: task backlog, append-only
 progress log, and decision records live in [`.ai/`](.ai) — kept in the repo
