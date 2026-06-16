@@ -47,27 +47,13 @@ Architecture decision records:
 - [ADR-002 — Outbox vs. direct publish](docs/adr/002-outbox-vs-direct-publish.md)
 - [ADR-003 — SQL-backed queue vs. Kafka: what changes at which scale](docs/adr/003-sql-backed-queue-vs-kafka.md)
 
-## Demo GIF
+## Failover Demo
 
-The Kubernetes failover demo is recorded from:
+![FlowForge pod kill failover terminal output](docs/assets/failover-demo.png)
 
-```bash
-./scripts/chaos-pod-kill.sh
-```
+Run the live demo: `scripts/chaos-pod-kill.sh`
 
 Expected result: a worker pod is deleted while step 2 is running, Kafka rebalances the partition, and the run ends as either `Completed` or `Failed` with the reverse compensation chain fully recorded.
-
-GIF slot for the repository front page:
-
-```text
-docs/assets/flowforge-pod-kill-demo.gif
-```
-
-Once the GIF is captured, place it at that path and replace this block with:
-
-```markdown
-![FlowForge pod kill failover demo](docs/assets/flowforge-pod-kill-demo.gif)
-```
 
 ## Quick start
 
