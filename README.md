@@ -49,9 +49,7 @@ Architecture decision records:
 
 ## Failover Demo
 
-![FlowForge pod kill failover terminal output](docs/assets/failover-demo.png)
-
-Run the live demo: `scripts/chaos-pod-kill.sh`
+Run the live demo against the k3d cluster from [`k8s/README-k8s.md`](k8s/README-k8s.md): `scripts/chaos-pod-kill.sh`
 
 Expected result: a worker pod is deleted while step 2 is running, Kafka rebalances the partition, and the run ends as either `Completed` or `Failed` with the reverse compensation chain fully recorded.
 
@@ -117,9 +115,10 @@ The runtime path is implemented through Kafka, Outbox, retry/DLQ, saga
 compensation, Elasticsearch indexing, Kubernetes manifests, HPA, failover
 scripts, CI, README polish, and ADRs.
 
-Development is AI-assisted under a strict protocol: task backlog, append-only
-progress log, and decision records live in [`.ai/`](.ai) — kept in the repo
-deliberately, as a record of *how* the system was built, not just what.
+Development was AI-assisted under a strict protocol: a phased task backlog,
+an append-only progress log, and a decision record for every deviation from the
+design. The decisions that shaped the system are published as the ADRs above;
+each commit references its task (`type(scope): message (task X.Y)`).
 
 **Deliberately out of scope:** authentication, exactly-once semantics
 (at-least-once + idempotency is the honest model), schema registry,
