@@ -18,7 +18,9 @@ public static class IntegrationTestHost
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Kafka:BootstrapServers"] = fixture.BootstrapServers,
-                ["Kafka:Topic"] = FlowForge.Contracts.KafkaTopics.JobEvents
+                ["Kafka:Topic"] = FlowForge.Contracts.KafkaTopics.JobEvents,
+                // TestHttpServer listens on localhost; every other host stays blocked.
+                ["Steps:Http:AllowedHosts:0"] = "localhost"
             })
             .Build();
 
