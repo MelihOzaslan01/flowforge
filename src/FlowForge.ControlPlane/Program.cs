@@ -63,7 +63,7 @@ static async Task MigrateAndSeedAsync(WebApplication app, CancellationToken ct)
             using var scope = app.Services.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<ControlPlaneDbContext>();
             await db.Database.MigrateAsync(ct);
-            await ControlPlaneSeeder.SeedAsync(db, ct);
+            await ControlPlaneSeeder.SeedAsync(db, app.Configuration["Seed:HttpDemoUrl"], ct);
             return;
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)

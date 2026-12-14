@@ -56,6 +56,17 @@ Soyut "job" kavramını somutlaştırmak için demo domain'i şu: bir şirketin 
 
 > Adımların "gerçek işi" simülasyondur (Task.Delay + DB yazma + kasıtlı hata enjeksiyonu). Projenin değeri iş mantığında değil, **dağıtık koordinasyon mekaniklerinde**.
 
+**Gerçek iş: `HttpRequest` adımı (Faz 6).** Worker'daki her adım tipi bir `IStepHandler` tarafından çalıştırılır; `StepExecutor` yalnızca `step_type`'a göre doğru handler'ı seçer. Yukarıdaki dört simülasyon adımı `SimulatedStepHandler`'da durur. `HttpRequest` adımı config'teki dış API'yi çağırır:
+
+| Konu | Kural |
+|---|---|
+| Config | `method`, `url` (zorunlu), `headers`, `body` (JSON), `timeout_ms` (varsayılan 30 sn, en fazla 5 dk), `expected_status` (boşsa her 2xx), `compensate` (aynı yapıda geri alma isteği) |
+| Idempotency | Her istekte `Idempotency-Key: {runId}:{stepNo}`; at-least-once teslimatta aynı adım iki kez gidebilir, karşı taraf tekrarı bu anahtarla tanır |
+| Retry | 5xx, 408, 429, ağ hatası ve timeout tekrar denenir. Diğer 4xx, 3xx ve geçersiz config `NonRetryableStepException` fırlatır: retry pipeline bunu atlar ve compensation hemen başlar |
+| Compensation | Run başarısız olursa `compensate` isteği gönderilir; yoksa adım geri alma gerektirmez sayılır |
+| Güvenlik | Worker yalnızca `Steps:Http:AllowedHosts` listesindeki host'lara gider (boş liste = hepsi yasak), redirect izlenmez. API'de kimlik doğrulama olmadığı için bu liste, job tanımlayan herkesin worker'ı iç ağdaki adreslere yönlendirmesini (SSRF) engeller |
+| Doğrulama | Config kuralları `FlowForge.Contracts.HttpRequestStepConfig`'te; ControlPlane aynı kuralla `POST /api/jobs`'ta 400 döner |
+
 ### 2.2 Happy Path — Adım Adım Akış
 
 1. Kullanıcı (UI veya REST) `POST /api/jobs/monthly-sales-report/run` çağırır.
