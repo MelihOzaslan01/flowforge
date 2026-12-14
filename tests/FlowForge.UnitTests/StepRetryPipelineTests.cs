@@ -37,4 +37,63 @@ public sealed class StepRetryPipelineTests
         Assert.Equal([1, 2], failedAttempts);
         Assert.Equal([TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4)], retryDelays);
     }
+
+    [Fact]
+    public async Task Zero_max_retries_runs_the_step_exactly_once()
+    {
+        var operationAttempts = new List<int>();
+
+        var result = await StepRetryPipeline.ExecuteAsync(
+            previousAttempts: 0,
+            maxRetries: 0,
+            operation: (attempt, _) =>
+            {
+                operationAttempts.Add(attempt);
+                return ValueTask.CompletedTask;
+            },
+            onFailedAttempt: (_, _) => ValueTask.CompletedTask,
+            CancellationToken.None);
+
+        Assert.Equal(1, result.Attempt);
+        Assert.Equal([1], operationAttempts);
+
+        var failedAttempts = new List<int>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => StepRetryPipeline.ExecuteAsync(
+            previousAttempts: 0,
+            maxRetries: 0,
+            operation: (_, _) => throw new InvalidOperationException("boom"),
+            onFailedAttempt: (attempt, _) =>
+            {
+                failedAttempts.Add(attempt.Attempt);
+                return ValueTask.CompletedTask;
+            },
+            CancellationToken.None));
+
+        Assert.Equal([1], failedAttempts);
+    }
+
+    [Fact]
+    public async Task Non_retryable_failure_stops_after_first_attempt()
+    {
+        var operationAttempts = new List<int>();
+        var failedAttempts = new List<int>();
+
+        await Assert.ThrowsAsync<NonRetryableStepException>(() => StepRetryPipeline.ExecuteAsync(
+            previousAttempts: 0,
+            maxRetries: 3,
+            operation: (attempt, _) =>
+            {
+                operationAttempts.Add(attempt);
+                throw new NonRetryableStepException("404 Not Found");
+            },
+            onFailedAttempt: (attempt, _) =>
+            {
+                failedAttempts.Add(attempt.Attempt);
+                return ValueTask.CompletedTask;
+            },
+            CancellationToken.None));
+
+        Assert.Equal([1], operationAttempts);
+        Assert.Equal([1], failedAttempts);
+    }
 }

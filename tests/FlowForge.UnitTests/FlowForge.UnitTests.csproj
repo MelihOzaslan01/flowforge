@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <PackageReference Include="coverlet.collector" Version="6.0.2" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="9.0.16" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0" />
     <PackageReference Include="Polly" Version="8.6.6" />
     <PackageReference Include="xunit" Version="2.9.2" />
@@ -23,6 +24,10 @@
     <ProjectReference Include="..\..\src\FlowForge.Contracts\FlowForge.Contracts.csproj" />
     <ProjectReference Include="..\..\src\FlowForge.Outbox\FlowForge.Outbox.csproj" />
     <Compile Include="..\..\src\FlowForge.Worker\Steps\StepRetryPipeline.cs" Link="StepRetryPipeline.cs" />
+    <Compile Include="..\..\src\FlowForge.Worker\Steps\IStepHandler.cs" Link="IStepHandler.cs" />
+    <Compile Include="..\..\src\FlowForge.Worker\Steps\StepExecutor.cs" Link="StepExecutor.cs" />
+    <Compile Include="..\..\src\FlowForge.Worker\Steps\HttpRequestStepHandler.cs" Link="HttpRequestStepHandler.cs" />
+    <Compile Include="..\..\src\FlowForge.Worker\Steps\HttpStepOptions.cs" Link="HttpStepOptions.cs" />
     <Compile Include="..\..\src\FlowForge.Worker\Kafka\CompensationChain.cs" Link="CompensationChain.cs" />
     <Compile Include="..\..\src\FlowForge.Worker\Kafka\DeadLetterMessageFactory.cs" Link="DeadLetterMessageFactory.cs" />
     <Compile Include="..\..\src\FlowForge.Worker\Kafka\WorkerStepLogFactory.cs" Link="WorkerStepLogFactory.cs" />

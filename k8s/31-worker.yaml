@@ -45,3 +45,6 @@ spec:
                 configMapKeyRef:
                   name: flowforge-config
                   key: KAFKA_BOOTSTRAP_SERVERS
+            # HttpRequest steps may only call these hosts (see Steps:Http:AllowedHosts).
+            - name: Steps__Http__AllowedHosts__0
+              value: "controlplane"

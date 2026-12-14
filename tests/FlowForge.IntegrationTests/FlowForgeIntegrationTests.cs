@@ -161,6 +161,116 @@ public sealed class FlowForgeIntegrationTests(FlowForgeFixture fixture)
         }
     }
 
+    [Fact]
+    public async Task Http_step_calls_endpoint_and_completes_run()
+    {
+        await fixture.ResetAsync();
+        await using var server = new TestHttpServer();
+
+        using var host = IntegrationTestHost.CreateWorkerHost(fixture);
+        try
+        {
+            await host.StartAsync();
+
+            var runId = Guid.NewGuid();
+            var steps = new[]
+            {
+                CreateHttpStep(1, new { method = "POST", url = server.Url("/orders"), body = new { orderId = 42 } }),
+                CreateStep(2, "NotifyUsers", durationMs: 10)
+            };
+
+            using (var producer = fixture.CreateProducer())
+            {
+                await ProduceAsync(producer, EventEnvelope.From(new JobRunRequested(runId, Guid.NewGuid(), steps)), runId);
+                producer.Flush(TimeSpan.FromSeconds(10));
+            }
+
+            await WaitUntilAsync(async () =>
+            {
+                await using var db = fixture.CreateDbContext();
+                return await db.OutboxMessages.AnyAsync(message =>
+                    message.AggregateId == runId && message.EventType == nameof(JobRunCompleted));
+            }, TimeSpan.FromSeconds(60));
+
+            var request = Assert.Single(server.Requests);
+            Assert.Equal("POST", request.Method);
+            Assert.Equal("/orders", request.Path);
+            Assert.Equal($"{runId}:1", request.IdempotencyKey);
+            Assert.Equal("""{"orderId":42}""", request.Body);
+        }
+        finally
+        {
+            await host.StopAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Http_client_error_fails_without_retry_and_runs_compensate_request()
+    {
+        await fixture.ResetAsync();
+        await using var server = new TestHttpServer();
+        server.Respond("/missing", 404);
+
+        using var host = IntegrationTestHost.CreateWorkerHost(fixture);
+        try
+        {
+            await host.StartAsync();
+
+            var runId = Guid.NewGuid();
+            var steps = new[]
+            {
+                CreateHttpStep(1, new
+                {
+                    method = "POST",
+                    url = server.Url("/orders"),
+                    compensate = new { method = "DELETE", url = server.Url("/orders/42") }
+                }),
+                CreateHttpStep(2, new { url = server.Url("/missing") }, maxRetries: 3)
+            };
+
+            using (var producer = fixture.CreateProducer())
+            {
+                await ProduceAsync(producer, EventEnvelope.From(new JobRunRequested(runId, Guid.NewGuid(), steps)), runId);
+                producer.Flush(TimeSpan.FromSeconds(10));
+            }
+
+            await WaitUntilAsync(async () =>
+            {
+                await using var db = fixture.CreateDbContext();
+                return await db.OutboxMessages.AnyAsync(message =>
+                    message.AggregateId == runId && message.EventType == nameof(JobRunFailed));
+            }, TimeSpan.FromSeconds(60));
+
+            // A 404 cannot be fixed by retrying: exactly one call despite maxRetries = 3.
+            Assert.Single(server.Requests, request => request.Path == "/missing");
+
+            var compensation = Assert.Single(server.Requests, request => request.Method == "DELETE");
+            Assert.Equal("/orders/42", compensation.Path);
+            Assert.Equal($"{runId}:1:compensate", compensation.IdempotencyKey);
+
+            await using var verifyDb = fixture.CreateDbContext();
+            var failed = await verifyDb.OutboxMessages
+                .AsNoTracking()
+                .SingleAsync(message => message.AggregateId == runId && message.EventType == nameof(JobRunFailed));
+            var envelope = failed.Payload.Deserialize<EventEnvelope>(ContractJson.Options)!;
+            Assert.Equal(2, envelope.DeserializePayload<JobRunFailed>().FailedStep);
+        }
+        finally
+        {
+            await host.StopAsync();
+        }
+    }
+
+    private static JobStepDefinition CreateHttpStep(int stepNo, object config, int maxRetries = 0)
+    {
+        return new JobStepDefinition(
+            Guid.NewGuid(),
+            stepNo,
+            StepTypes.HttpRequest,
+            JsonSerializer.SerializeToElement(config, ContractJson.Options),
+            maxRetries);
+    }
+
     private static async Task ProduceAsync(
         IProducer<string, string> producer,
         EventEnvelope envelope,

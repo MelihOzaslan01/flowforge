@@ -62,6 +62,54 @@ docker compose up -d --build
 # Kibana → http://localhost:5601 | Elasticsearch → http://localhost:9200
 ```
 
+## Step types
+
+Each step's `stepType` is handled by an `IStepHandler` registered in the worker
+(`src/FlowForge.Worker/Steps`). Adding a step type means adding a handler; the
+consumer, retry, DLQ and saga code do not change. Unknown types and invalid
+configs are rejected by `POST /api/jobs` with a 400.
+
+| Step type | What it does |
+|---|---|
+| `ExtractData`, `TransformData`, `GenerateReport`, `NotifyUsers` | Simulated work (`duration_ms`, `chaos_fail_rate`) for exercising retries, DLQ and compensation. |
+| `HttpRequest` | Calls an external HTTP API, with an optional compensating request. |
+
+`HttpRequest` config:
+
+```json
+{
+  "method": "POST",
+  "url": "https://api.example.com/orders",
+  "headers": { "X-Source": "flowforge" },
+  "body": { "orderId": 42 },
+  "timeout_ms": 30000,
+  "expected_status": [200, 201],
+  "compensate": { "method": "DELETE", "url": "https://api.example.com/orders/42" }
+}
+```
+
+Only `url` is required. Defaults: `GET`, 30 s timeout (max 5 min), any 2xx counts as success.
+
+- **Idempotency:** every request carries `Idempotency-Key: {runId}:{stepNo}`
+  (`…:compensate` for the undo call), because delivery is at-least-once and
+  a step can be sent twice. A key set in `headers` takes precedence.
+- **Retries:** 5xx, 408, 429, network errors and timeouts are retried with the
+  step's `maxRetries`. Other 4xx, 3xx and invalid configs fail at once and start
+  compensation; retrying cannot change their outcome.
+- **Compensation:** if the run fails later, the `compensate` request is sent;
+  without one the step is treated as needing no undo.
+- **Outbound allow-list:** the worker only calls hosts listed in
+  `Steps:Http:AllowedHosts` (`api.example.com`, `*.example.com` or `*`). The
+  list is empty by default, so every host is denied until you add it. Redirects
+  are not followed. This matters because the API has no authentication: without
+  the list, anyone who can create a job could make workers call internal
+  endpoints. Docker Compose and k8s allow `controlplane`, which the seeded
+  `http-health-check` job calls:
+
+```bash
+curl -X POST http://localhost:5000/api/jobs/http-health-check/run
+```
+
 ## Searching logs in Kibana
 
 After `docker compose up -d --build` and a successful smoke run, open Kibana at

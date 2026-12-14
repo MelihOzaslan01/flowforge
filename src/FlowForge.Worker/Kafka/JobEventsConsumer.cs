@@ -484,7 +484,7 @@ public sealed class JobEventsConsumer(
 
         try
         {
-            await executor.CompensateAsync(step, ct);
+            await executor.CompensateAsync(compensate.RunId, step, ct);
             return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -545,7 +545,7 @@ public sealed class JobEventsConsumer(
                         TimeSpan.FromSeconds(5),
                         logger,
                         token);
-                    await executor.RunAsync(step, token);
+                    await executor.RunAsync(runId, step, token);
                 },
                 async (attempt, token) =>
                 {
