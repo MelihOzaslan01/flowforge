@@ -21,10 +21,15 @@ public static class StepRetryPipeline
     {
         var attemptsStarted = 0;
 
-        var pipeline = new ResiliencePipelineBuilder()
-            .AddRetry(new RetryStrategyOptions
+        var builder = new ResiliencePipelineBuilder();
+
+        // Polly rejects MaxRetryAttempts = 0 as invalid options, so "no retries" means no
+        // retry strategy at all; otherwise the step would fail before running even once.
+        if (maxRetries > 0)
+        {
+            builder.AddRetry(new RetryStrategyOptions
             {
-                MaxRetryAttempts = Math.Max(0, maxRetries),
+                MaxRetryAttempts = maxRetries,
                 // Retrying cannot fix a bad config or a 4xx; fail now so compensation starts sooner.
                 ShouldHandle = new PredicateBuilder()
                     .Handle<Exception>(ex => ex is not OperationCanceledException and not NonRetryableStepException),
@@ -38,8 +43,10 @@ public static class StepRetryPipeline
                         new StepRetryAttempt(attempt, args.RetryDelay, args.Outcome.Exception!),
                         args.Context.CancellationToken);
                 }
-            })
-            .Build();
+            });
+        }
+
+        var pipeline = builder.Build();
 
         try
         {
