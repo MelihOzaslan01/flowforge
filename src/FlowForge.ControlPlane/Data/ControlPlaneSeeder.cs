@@ -7,10 +7,50 @@ namespace FlowForge.ControlPlane.Data;
 
 public static class ControlPlaneSeeder
 {
-    public static async Task SeedAsync(ControlPlaneDbContext db, CancellationToken ct)
+    public static async Task SeedAsync(ControlPlaneDbContext db, string? httpDemoUrl, CancellationToken ct)
     {
         await SeedMonthlySalesReportAsync(db, ct);
         await SeedMonthlySalesReportChaosAsync(db, ct);
+
+        // The demo URL differs per environment (compose vs. k8s service port), so it comes from config.
+        if (!string.IsNullOrWhiteSpace(httpDemoUrl))
+        {
+            await SeedHttpHealthCheckAsync(db, httpDemoUrl, ct);
+        }
+    }
+
+    private static async Task SeedHttpHealthCheckAsync(ControlPlaneDbContext db, string url, CancellationToken ct)
+    {
+        if (await db.Jobs.AnyAsync(job => job.Name == "http-health-check", ct))
+        {
+            return;
+        }
+
+        var job = new Job
+        {
+            Id = Guid.NewGuid(),
+            Name = "http-health-check",
+            Cron = null,
+            IsEnabled = true,
+            CreatedAt = DateTimeOffset.UtcNow,
+            Steps =
+            [
+                new JobStep
+                {
+                    Id = Guid.NewGuid(),
+                    StepNo = 1,
+                    StepType = StepTypes.HttpRequest,
+                    Config = JsonSerializer.SerializeToDocument(
+                        new { method = "GET", url, timeout_ms = 5000 },
+                        ContractJson.Options),
+                    MaxRetries = 2
+                },
+                CreateStep(2, StepTypes.NotifyUsers, durationMs: 500)
+            ]
+        };
+
+        db.Jobs.Add(job);
+        await db.SaveChangesAsync(ct);
     }
 
     private static async Task SeedMonthlySalesReportAsync(ControlPlaneDbContext db, CancellationToken ct)

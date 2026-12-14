@@ -91,6 +91,7 @@ services:
       ConnectionStrings__ControlDb: Host=postgres;Port=5432;Database=control_db;Username=postgres;Password=flowforge
       ConnectionStrings__WorkerDb: Host=postgres;Port=5432;Database=worker_db;Username=postgres;Password=flowforge
       Kafka__BootstrapServers: kafka:9092
+      Seed__HttpDemoUrl: http://controlplane:8080/healthz
     depends_on:
       postgres:
         condition: service_healthy
@@ -106,6 +107,8 @@ services:
     environment:
       ConnectionStrings__WorkerDb: Host=postgres;Port=5432;Database=worker_db;Username=postgres;Password=flowforge
       Kafka__BootstrapServers: kafka:9092
+      # HttpRequest steps may only call these hosts (see Steps:Http:AllowedHosts).
+      Steps__Http__AllowedHosts__0: controlplane
     depends_on:
       postgres:
         condition: service_healthy
