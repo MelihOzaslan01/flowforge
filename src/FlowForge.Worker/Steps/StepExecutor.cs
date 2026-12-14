@@ -2,72 +2,40 @@ using FlowForge.Contracts;
 
 namespace FlowForge.Worker.Steps;
 
-public sealed class StepExecutor(ILogger<StepExecutor> logger)
+// Routes a step to the handler registered for its step_type. Adding a step type means
+// registering a new IStepHandler; the consumer, retry and saga code stay untouched.
+public sealed class StepExecutor
 {
-    public async Task RunAsync(JobStepDefinition step, CancellationToken ct)
+    private readonly Dictionary<string, IStepHandler> _handlers = new(StringComparer.Ordinal);
+
+    public StepExecutor(IEnumerable<IStepHandler> handlers)
     {
-        var delay = GetDuration(step);
-        var chaosFailRate = GetChaosFailRate(step);
-
-        logger.LogInformation("Running step {StepNo} of type {StepType}.", step.StepNo, step.StepType);
-        await Task.Delay(delay, ct);
-
-        if (chaosFailRate > 0 && Random.Shared.NextDouble() < chaosFailRate)
+        foreach (var handler in handlers)
         {
-            throw new ChaosException(step.StepNo, step.StepType, chaosFailRate);
+            foreach (var stepType in handler.SupportedStepTypes)
+            {
+                if (!_handlers.TryAdd(stepType, handler))
+                {
+                    throw new InvalidOperationException($"More than one handler is registered for step_type '{stepType}'.");
+                }
+            }
         }
     }
 
-    public async Task CompensateAsync(JobStepDefinition step, CancellationToken ct)
+    public Task RunAsync(Guid runId, JobStepDefinition step, CancellationToken ct)
     {
-        var delay = step.StepType switch
-        {
-            "ExtractData" => TimeSpan.FromSeconds(2),
-            "TransformData" => TimeSpan.FromSeconds(2),
-            "GenerateReport" => TimeSpan.FromSeconds(1),
-            "NotifyUsers" => TimeSpan.FromSeconds(1),
-            _ => throw new InvalidOperationException($"Unknown step_type '{step.StepType}'.")
-        };
-
-        logger.LogInformation("Compensating step {StepNo} of type {StepType}.", step.StepNo, step.StepType);
-        await Task.Delay(delay, ct);
+        return Resolve(step).RunAsync(new StepContext(runId, step), ct);
     }
 
-    private static TimeSpan GetDuration(JobStepDefinition step)
+    public Task CompensateAsync(Guid runId, JobStepDefinition step, CancellationToken ct)
     {
-        if (step.Config.TryGetProperty("duration_ms", out var durationElement)
-            && durationElement.TryGetInt32(out var durationMs)
-            && durationMs >= 0)
-        {
-            return TimeSpan.FromMilliseconds(durationMs);
-        }
-
-        return step.StepType switch
-        {
-            "ExtractData" => TimeSpan.FromSeconds(5),
-            "TransformData" => TimeSpan.FromSeconds(8),
-            "GenerateReport" => TimeSpan.FromSeconds(4),
-            "NotifyUsers" => TimeSpan.FromSeconds(1),
-            _ => throw new InvalidOperationException($"Unknown step_type '{step.StepType}'.")
-        };
+        return Resolve(step).CompensateAsync(new StepContext(runId, step), ct);
     }
 
-    private static double GetChaosFailRate(JobStepDefinition step)
+    private IStepHandler Resolve(JobStepDefinition step)
     {
-        if (!step.Config.TryGetProperty("chaos_fail_rate", out var rateElement))
-        {
-            return 0;
-        }
-
-        var rate = rateElement.GetDouble();
-        return Math.Clamp(rate, 0, 1);
+        return _handlers.TryGetValue(step.StepType, out var handler)
+            ? handler
+            : throw new NonRetryableStepException($"Unknown step_type '{step.StepType}'.");
     }
-}
-
-public sealed class ChaosException(int stepNo, string stepType, double failRate)
-    : Exception($"Chaos failure for step {stepNo} ({stepType}) at rate {failRate:0.###}.")
-{
-    public int StepNo { get; } = stepNo;
-    public string StepType { get; } = stepType;
-    public double FailRate { get; } = failRate;
 }
