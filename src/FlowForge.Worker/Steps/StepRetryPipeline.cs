@@ -25,6 +25,9 @@ public static class StepRetryPipeline
             .AddRetry(new RetryStrategyOptions
             {
                 MaxRetryAttempts = Math.Max(0, maxRetries),
+                // Retrying cannot fix a bad config or a 4xx; fail now so compensation starts sooner.
+                ShouldHandle = new PredicateBuilder()
+                    .Handle<Exception>(ex => ex is not OperationCanceledException and not NonRetryableStepException),
                 Delay = TimeSpan.FromSeconds(2),
                 BackoffType = DelayBackoffType.Exponential,
                 UseJitter = false,

@@ -34,7 +34,7 @@ public static class IntegrationTestHost
                 services.AddDbContext<WorkerDbContext>(options =>
                     options.UseNpgsql(fixture.WorkerConnectionString));
                 services.Configure<KafkaOptions>(configuration.GetSection("Kafka"));
-                services.AddStepHandlers();
+                services.AddStepHandlers(configuration);
                 services.AddSingleton<JobLogPublisher>();
                 services.AddHostedService<JobEventsConsumer>();
                 services.AddHostedService<ZombieStepCleaner>();
