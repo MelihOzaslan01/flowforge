@@ -1,4 +1,5 @@
 using System.Text.Json;
+using FlowForge.Contracts;
 using FlowForge.ControlPlane.Data;
 using FlowForge.ControlPlane.Features.Runs;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -45,6 +46,15 @@ public static class JobEndpoints
         if (request.Steps.Select(step => step.StepNo).Distinct().Count() != request.Steps.Count)
         {
             return TypedResults.BadRequest("Step numbers must be unique.");
+        }
+
+        foreach (var step in request.Steps)
+        {
+            var stepError = ValidateStep(step);
+            if (stepError is not null)
+            {
+                return TypedResults.BadRequest($"Step {step.StepNo}: {stepError}");
+            }
         }
 
         var exists = await db.Jobs.AnyAsync(job => job.Name == request.Name, ct);
@@ -148,6 +158,36 @@ public static class JobEndpoints
                     step.Config.RootElement.Clone(),
                     step.MaxRetries))
                 .ToList());
+    }
+
+    // The worker enforces the same rules, but rejecting here turns a run that would fail
+    // mid-saga into a 400 the caller sees immediately.
+    private static string? ValidateStep(CreateJobStepRequest step)
+    {
+        if (!StepTypes.All.Contains(step.StepType))
+        {
+            return $"Unknown step_type '{step.StepType}'. Known types: {string.Join(", ", StepTypes.All.Order())}.";
+        }
+
+        if (step.MaxRetries is < 0)
+        {
+            return "maxRetries cannot be negative.";
+        }
+
+        if (step.StepType == StepTypes.HttpRequest)
+        {
+            if (step.Config is not { } config)
+            {
+                return "HttpRequest steps require a config with at least a url.";
+            }
+
+            if (!HttpRequestStepConfig.TryParse(config, out _, out var error))
+            {
+                return error;
+            }
+        }
+
+        return null;
     }
 
     private static JsonDocument CreateConfigDocument(JsonElement? config)
