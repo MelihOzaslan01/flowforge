@@ -81,7 +81,9 @@ public sealed class ElasticsearchLogClient : IDisposable
                         ["error"] = new { type = "text" },
                         ["attempt"] = new { type = "integer" },
                         ["durationMs"] = new { type = "long" },
-                        ["timestamp"] = new { type = "date" }
+                        ["timestamp"] = new { type = "date" },
+                        ["traceId"] = new { type = "keyword" },
+                        ["spanId"] = new { type = "keyword" }
                     }
                 }
             }

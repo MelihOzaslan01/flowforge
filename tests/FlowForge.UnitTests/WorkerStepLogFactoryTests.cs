@@ -34,5 +34,26 @@ public sealed class WorkerStepLogFactoryTests
         Assert.Equal(3, payload.GetProperty("attempt").GetInt32());
         Assert.Equal(1250, payload.GetProperty("durationMs").GetInt64());
         Assert.Equal(finishedAt, payload.GetProperty("timestamp").GetDateTimeOffset());
+        Assert.Equal(JsonValueKind.Null, payload.GetProperty("traceId").ValueKind);
+    }
+
+    [Fact]
+    public void Includes_trace_and_span_ids_for_kibana_to_grafana_correlation()
+    {
+        var json = WorkerStepLogFactory.CreateJson(
+            Guid.NewGuid(),
+            1,
+            "HttpRequest",
+            "Warning",
+            "worker-2",
+            "Step 1 failed.",
+            1,
+            DateTimeOffset.UtcNow,
+            traceId: "0af7651916cd43dd8448eb211c80319c",
+            spanId: "b7ad6b7169203331");
+
+        using var payloadDocument = JsonDocument.Parse(json);
+        Assert.Equal("0af7651916cd43dd8448eb211c80319c", payloadDocument.RootElement.GetProperty("traceId").GetString());
+        Assert.Equal("b7ad6b7169203331", payloadDocument.RootElement.GetProperty("spanId").GetString());
     }
 }
