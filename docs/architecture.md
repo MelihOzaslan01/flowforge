@@ -452,6 +452,13 @@ Worker'lar her adım olayında `flowforge.job.logs` topic'ine yapısal kayıt ba
 
 ## 9. Observability (OpenTelemetry + Prometheus + Grafana)
 
+> **Durum (Faz 7, [ADR-004](adr/004-tracing-and-metrics-alongside-logs.md)):** Uygulandı. Aşağıdaki plandan farklar:
+> - **Trace taşıma:** `EventEnvelope.From`, aktif W3C activity'yi `TraceParent` alanına yazar. Worker, OutboxPublisher ve ControlPlane projection span'lerini bu alandan başlatır, böylece bir run tek trace olur. Kafka header kullanılmadı; zarf zaten outbox'ta saklanan ve Kafka'da taşınan birimdir.
+> - **Metrikler:** `flowforge_steps_total` ve `flowforge_step_duration_seconds` (`step_type`, `outcome`), `flowforge_runs_total` (`status`), `flowforge_outbox_pending` (servis başına). Kafka consumer lag eklenmedi.
+> - **Backend:** Ayrı Collector, Prometheus ve Grafana yerine tek `grafana/otel-lgtm` konteyneri kullanılır (`docker compose --profile observability`). Hazır "FlowForge" dashboard'u gelir.
+> - **Açma koşulu:** Telemetri yalnızca `OTEL_EXPORTER_OTLP_ENDPOINT` tanımlıysa açılır; testler ve k8s etkilenmez.
+> - **Kapsam dışı:** Npgsql span'leri izlenmez (outbox yoklaması gürültü üretir). Worker logları `traceId`/`spanId` taşır, Kibana ↔ Tempo geçişi bununla yapılır.
+
 - **Trace:** `traceparent` header'ı event zarfında taşınır → bir run'ın tüm adımları tek trace altında birleşir (ControlPlane → Kafka → Worker-1 → Kafka → Worker-2...). Exporter: OTLP → Collector.
 - **Metrik (Prometheus):** `flowforge_steps_completed_total`, `flowforge_step_duration_seconds` (histogram), `flowforge_outbox_lag` (yayınlanmamış outbox kaydı sayısı — özgün ve mülakatta etkileyici bir metrik), Kafka consumer lag (Collector receiver ile).
 - **Grafana dashboard'ları:** (1) Run throughput & hata oranı, (2) Step süre dağılımı p50/p95, (3) Outbox lag + consumer lag, (4) Worker başına aktif adım.

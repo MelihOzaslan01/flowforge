@@ -92,6 +92,8 @@ services:
       ConnectionStrings__WorkerDb: Host=postgres;Port=5432;Database=worker_db;Username=postgres;Password=flowforge
       Kafka__BootstrapServers: kafka:9092
       Seed__HttpDemoUrl: http://controlplane:8080/healthz
+      # Only reachable with `--profile observability`; otherwise spans are dropped at export.
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4317
     depends_on:
       postgres:
         condition: service_healthy
@@ -109,6 +111,7 @@ services:
       Kafka__BootstrapServers: kafka:9092
       # HttpRequest steps may only call these hosts (see Steps:Http:AllowedHosts).
       Steps__Http__AllowedHosts__0: controlplane
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-lgtm:4317
     depends_on:
       postgres:
         condition: service_healthy
@@ -127,6 +130,19 @@ services:
         condition: service_completed_successfully
       elasticsearch:
         condition: service_healthy
+
+  # Traces (Tempo), metrics (Prometheus) and Grafana in one container, about 1 GB of RAM,
+  # so it is opt-in: docker compose --profile observability up -d
+  otel-lgtm:
+    image: grafana/otel-lgtm:0.43.0
+    profiles: [observability]
+    ports:
+      - "3000:3000"
+      - "4317:4317"
+      - "4318:4318"
+    volumes:
+      - ./infra/grafana/flowforge-dashboards.yaml:/otel-lgtm/grafana/conf/provisioning/dashboards/flowforge-dashboards.yaml:ro
+      - ./infra/grafana/flowforge-dashboard.json:/otel-lgtm/flowforge-dashboard.json:ro
 
 volumes:
   pgdata:

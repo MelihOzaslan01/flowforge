@@ -1,10 +1,13 @@
 using FlowForge.Outbox;
+using FlowForge.Telemetry;
 using FlowForge.Worker.Data;
 using FlowForge.Worker.Kafka;
 using FlowForge.Worker.Steps;
 using Microsoft.EntityFrameworkCore;
 
 var builder = Host.CreateApplicationBuilder(args);
+
+builder.AddFlowForgeTelemetry("flowforge-worker");
 
 builder.Services.Configure<KafkaOptions>(builder.Configuration.GetSection("Kafka"));
 builder.Services.AddDbContext<WorkerDbContext>(options =>

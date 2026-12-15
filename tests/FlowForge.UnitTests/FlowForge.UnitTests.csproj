@@ -23,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\FlowForge.Contracts\FlowForge.Contracts.csproj" />
     <ProjectReference Include="..\..\src\FlowForge.Outbox\FlowForge.Outbox.csproj" />
+    <ProjectReference Include="..\..\src\FlowForge.Telemetry\FlowForge.Telemetry.csproj" />
     <Compile Include="..\..\src\FlowForge.Worker\Steps\StepRetryPipeline.cs" Link="StepRetryPipeline.cs" />
     <Compile Include="..\..\src\FlowForge.Worker\Steps\IStepHandler.cs" Link="IStepHandler.cs" />
     <Compile Include="..\..\src\FlowForge.Worker\Steps\StepExecutor.cs" Link="StepExecutor.cs" />

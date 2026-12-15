@@ -15,7 +15,9 @@ public static class WorkerStepLogFactory
         int attempt,
         DateTimeOffset timestamp,
         DateTimeOffset? startedAt = null,
-        string? error = null)
+        string? error = null,
+        string? traceId = null,
+        string? spanId = null)
     {
         long? durationMs = startedAt is null
             ? null
@@ -33,7 +35,9 @@ public static class WorkerStepLogFactory
                 error,
                 attempt,
                 durationMs,
-                timestamp),
+                timestamp,
+                traceId,
+                spanId),
             ContractJson.Options);
     }
 
@@ -48,5 +52,7 @@ public static class WorkerStepLogFactory
         string? Error,
         int Attempt,
         long? DurationMs,
-        DateTimeOffset Timestamp);
+        DateTimeOffset Timestamp,
+        string? TraceId,
+        string? SpanId);
 }

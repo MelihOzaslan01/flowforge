@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Confluent.Kafka;
 using FlowForge.Contracts;
 using FlowForge.Outbox;
+using FlowForge.Telemetry;
 using FlowForge.Worker.Data;
 using FlowForge.Worker.Steps;
 using Microsoft.EntityFrameworkCore;
@@ -104,6 +106,14 @@ public sealed class JobEventsConsumer(
             return;
         }
 
+        // Everything below, including the next event written to the outbox, runs inside this
+        // span, so EventEnvelope.From stamps its traceparent and the run stays one trace.
+        using var activity = FlowForgeTelemetry.StartFromTraceParent(
+            $"process {envelope.EventType}",
+            ActivityKind.Consumer,
+            envelope.TraceParent);
+        TagConsumeActivity(activity, envelope, result);
+
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<WorkerDbContext>();
         var executor = scope.ServiceProvider.GetRequiredService<StepExecutor>();
@@ -151,6 +161,8 @@ public sealed class JobEventsConsumer(
         }
 
         var (runId, step, steps) = work.Value;
+        activity?.SetTag(FlowForgeTelemetry.Tags.StepNo, step.StepNo);
+        activity?.SetTag(FlowForgeTelemetry.Tags.StepType, step.StepType);
         logger.LogInformation(
             "Worker {WorkerId} processing {EventType} for run {RunId}, step {StepNo} from {TopicPartitionOffset}.",
             _workerId,
@@ -484,7 +496,7 @@ public sealed class JobEventsConsumer(
 
         try
         {
-            await executor.CompensateAsync(compensate.RunId, step, ct);
+            await CompensateWithTelemetryAsync(executor, compensate.RunId, step, ct);
             return null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -545,7 +557,7 @@ public sealed class JobEventsConsumer(
                         TimeSpan.FromSeconds(5),
                         logger,
                         token);
-                    await executor.RunAsync(runId, step, token);
+                    await RunAttemptAsync(executor, runId, step, attempt, token);
                 },
                 async (attempt, token) =>
                 {
@@ -579,6 +591,9 @@ public sealed class JobEventsConsumer(
     {
         var failedAt = DateTimeOffset.UtcNow;
         var error = exception.InnerException?.Message ?? exception.Message;
+        Activity.Current?.AddEvent(new ActivityEvent(
+            "moved_to_dlq",
+            tags: new ActivityTagsCollection { ["flowforge.attempts"] = exception.Attempts, ["error"] = error }));
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
@@ -751,6 +766,82 @@ public sealed class JobEventsConsumer(
             failedAt,
             startedAt,
             exception.Message);
+    }
+
+    private void TagConsumeActivity(Activity? activity, EventEnvelope envelope, ConsumeResult<string, string> result)
+    {
+        if (activity is null)
+        {
+            return;
+        }
+
+        activity.SetTag("messaging.system", "kafka");
+        activity.SetTag("messaging.destination.name", result.Topic);
+        activity.SetTag("messaging.kafka.partition", result.Partition.Value);
+        activity.SetTag("messaging.kafka.offset", result.Offset.Value);
+        activity.SetTag(FlowForgeTelemetry.Tags.EventType, envelope.EventType);
+        activity.SetTag(FlowForgeTelemetry.Tags.MessageId, envelope.MessageId);
+        activity.SetTag(FlowForgeTelemetry.Tags.WorkerId, _workerId);
+
+        // Every job event payload carries runId; tagging it makes a run searchable in Tempo.
+        if (envelope.Payload.ValueKind == JsonValueKind.Object
+            && envelope.Payload.TryGetProperty("runId", out var runIdElement)
+            && runIdElement.TryGetGuid(out var runId))
+        {
+            activity.SetTag(FlowForgeTelemetry.Tags.RunId, runId);
+        }
+    }
+
+    private static async Task RunAttemptAsync(
+        StepExecutor executor,
+        Guid runId,
+        JobStepDefinition step,
+        int attempt,
+        CancellationToken ct)
+    {
+        using var activity = FlowForgeTelemetry.ActivitySource.StartActivity($"step {step.StepType}");
+        activity?.SetTag(FlowForgeTelemetry.Tags.RunId, runId);
+        activity?.SetTag(FlowForgeTelemetry.Tags.StepNo, step.StepNo);
+        activity?.SetTag(FlowForgeTelemetry.Tags.StepType, step.StepType);
+        activity?.SetTag(FlowForgeTelemetry.Tags.Attempt, attempt);
+
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            await executor.RunAsync(runId, step, ct);
+            FlowForgeTelemetry.RecordStepAttempt(step.StepType, "completed", Stopwatch.GetElapsedTime(started));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            activity.RecordException(ex);
+            FlowForgeTelemetry.RecordStepAttempt(step.StepType, "failed", Stopwatch.GetElapsedTime(started));
+            throw;
+        }
+    }
+
+    private static async Task CompensateWithTelemetryAsync(
+        StepExecutor executor,
+        Guid runId,
+        JobStepDefinition step,
+        CancellationToken ct)
+    {
+        using var activity = FlowForgeTelemetry.ActivitySource.StartActivity($"compensate {step.StepType}");
+        activity?.SetTag(FlowForgeTelemetry.Tags.RunId, runId);
+        activity?.SetTag(FlowForgeTelemetry.Tags.StepNo, step.StepNo);
+        activity?.SetTag(FlowForgeTelemetry.Tags.StepType, step.StepType);
+
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            await executor.CompensateAsync(runId, step, ct);
+            FlowForgeTelemetry.RecordStepAttempt(step.StepType, "compensated", Stopwatch.GetElapsedTime(started));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            activity.RecordException(ex);
+            FlowForgeTelemetry.RecordStepAttempt(step.StepType, "compensation_failed", Stopwatch.GetElapsedTime(started));
+            throw;
+        }
     }
 
     private static JsonDocument CreateStepsDocument(IReadOnlyList<JobStepDefinition> steps)

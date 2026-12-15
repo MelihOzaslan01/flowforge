@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Confluent.Kafka;
 using FlowForge.Contracts;
 
@@ -29,7 +30,10 @@ public sealed class JobLogPublisher(
             attempt,
             timestamp,
             startedAt,
-            error);
+            error,
+            // Lets a log line found in Kibana be opened as its trace in Grafana, and back.
+            Activity.Current?.TraceId.ToHexString(),
+            Activity.Current?.SpanId.ToHexString());
 
         try
         {

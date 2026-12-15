@@ -37,7 +37,9 @@ public sealed class ControlPlaneDbContext(DbContextOptions<ControlPlaneDbContext
             entity.Property(step => step.StepNo).HasColumnName("step_no");
             entity.Property(step => step.StepType).HasColumnName("step_type").HasMaxLength(100).IsRequired();
             entity.Property(step => step.Config).HasColumnName("config").HasColumnType("jsonb").HasDefaultValueSql("'{}'::jsonb");
-            entity.Property(step => step.MaxRetries).HasColumnName("max_retries").HasDefaultValue(3);
+            // No database default: EF skips a column whose value equals the CLR default when one is
+            // configured, so maxRetries 0 was silently stored as 3. The default lives in JobStep instead.
+            entity.Property(step => step.MaxRetries).HasColumnName("max_retries");
             entity.HasIndex(step => new { step.JobId, step.StepNo }).IsUnique();
             entity
                 .HasOne(step => step.Job)
