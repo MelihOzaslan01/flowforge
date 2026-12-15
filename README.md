@@ -17,7 +17,7 @@
 | Multi-step failure | **Choreography Saga** with reverse compensation chain |
 | Worker crash | Consumer-group rebalancing + heartbeat-based zombie recovery |
 | Searchable history | Structured logs → Elasticsearch (monthly indices) |
-| Operations | Logs-first observability with structured worker logs → Elasticsearch + Kibana |
+| Operations | Structured logs → Elasticsearch + Kibana, plus OpenTelemetry traces and metrics → Grafana (one run = one trace across all services) |
 | Scale | Kubernetes HPA (2→6 workers under load) |
 | Confidence | xUnit + **Testcontainers** integration tests (real Kafka & Postgres in tests) |
 
@@ -46,6 +46,7 @@ Architecture decision records:
 - [ADR-001 — Choreography vs. orchestration sagas](docs/adr/001-choreography-vs-orchestration-sagas.md)
 - [ADR-002 — Outbox vs. direct publish](docs/adr/002-outbox-vs-direct-publish.md)
 - [ADR-003 — SQL-backed queue vs. Kafka: what changes at which scale](docs/adr/003-sql-backed-queue-vs-kafka.md)
+- [ADR-004 — Tracing and metrics alongside logs](docs/adr/004-tracing-and-metrics-alongside-logs.md)
 
 ## Failover Demo
 
@@ -60,6 +61,10 @@ docker compose up -d --build
 ./scripts/smoke.sh          # triggers a run, waits for Completed
 # Kafka UI → http://localhost:8080 | API/Swagger → http://localhost:5000
 # Kibana → http://localhost:5601 | Elasticsearch → http://localhost:9200
+
+# Optional: traces and metrics (Grafana, Tempo, Prometheus; about 1 GB more RAM)
+docker compose --profile observability up -d --build
+# Grafana → http://localhost:3000 (no login needed) → Dashboards → FlowForge
 ```
 
 ## Step types
@@ -130,6 +135,50 @@ runId : "014b84f8-8b30-484d-b1d5-ca131f7b4e41"
 level : "Error" or message : "compensated"
 ```
 
+## Tracing and metrics
+
+Every run is a single OpenTelemetry trace, even though it crosses the
+ControlPlane, the outbox, Kafka and several worker replicas. The W3C
+`traceparent` travels inside the event envelope, which is what the outbox stores
+and Kafka carries, so each consumer continues the trace of the event it
+received ([ADR-004](docs/adr/004-tracing-and-metrics-alongside-logs.md)).
+
+A failed chaos run as Tempo shows it, one span per hop:
+
+```text
+POST /api/jobs/{name}/run            controlplane
+└ start run monthly-sales-report-chaos
+  └ publish JobRunRequested          outbox → Kafka
+    └ process JobRunRequested        worker-a
+      └ step ExtractData
+      └ publish StepCompleted
+        └ process StepCompleted      worker-a      ← gap = outbox + partition wait
+          └ step TransformData
+          …
+          └ step GenerateReport      ✗ ChaosException
+            └ publish StepFailed → CompensateStep → compensate TransformData
+              → compensate ExtractData → publish JobRunFailed
+                └ project JobRunFailed   controlplane
+```
+
+| Metric (Prometheus name) | Labels | Meaning |
+|---|---|---|
+| `flowforge_steps_total` | `step_type`, `outcome` | Step attempts: `completed`, `failed`, `compensated`, `compensation_failed` |
+| `flowforge_step_duration_seconds` | `step_type`, `outcome` | Attempt duration histogram (p50/p95 on the dashboard) |
+| `flowforge_runs_total` | `status` | Runs that reached `Completed` or `Failed` |
+| `flowforge_outbox_pending` | `service_name` | Events committed but not yet in Kafka; should return to 0 |
+
+Run `docker compose --profile observability up -d`, then open Grafana at
+http://localhost:3000 → **Dashboards → FlowForge**. The dashboard shows run
+outcomes, failure rate, outbox backlog, step throughput per worker and step
+latency, with tables of recent and failed run traces that open in Tempo.
+Worker log documents in Elasticsearch carry `traceId`, so a log line found in
+Kibana can be opened as its trace (Explore → Tempo → paste the trace id).
+
+Telemetry is enabled only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Compose
+always sets it; without the profile, spans are dropped at export and nothing is
+logged. Tests and the k8s manifests leave it unset.
+
 ## Tests
 
 FlowForge keeps tests close to the reliability promises it makes:
@@ -150,18 +199,20 @@ Critical integration tests:
 
 ## Design docs
 
-See [`docs/architecture.md`](docs/architecture.md) for the full design. The accepted ADR set in [`docs/adr/`](docs/adr) captures the three decisions that shape the system:
+See [`docs/architecture.md`](docs/architecture.md) for the full design. The accepted ADR set in [`docs/adr/`](docs/adr) captures the decisions that shape the system:
 
 - [ADR-001 — Choreography vs. orchestration sagas](docs/adr/001-choreography-vs-orchestration-sagas.md)
 - [ADR-002 — Outbox vs. direct publish](docs/adr/002-outbox-vs-direct-publish.md)
 - [ADR-003 — SQL-backed queue vs. Kafka: what changes at which scale](docs/adr/003-sql-backed-queue-vs-kafka.md)
+- [ADR-004 — Tracing and metrics alongside logs](docs/adr/004-tracing-and-metrics-alongside-logs.md)
 
 ## Project status
 
-Current status: Phase 5 is complete and the project is ready at tag `v0.5`.
-The runtime path is implemented through Kafka, Outbox, retry/DLQ, saga
-compensation, Elasticsearch indexing, Kubernetes manifests, HPA, failover
-scripts, CI, README polish, and ADRs.
+Phase 5 (tag `v0.5`) delivered the runtime path: Kafka, Outbox, retry/DLQ,
+saga compensation, Elasticsearch indexing, Kubernetes manifests, HPA, failover
+scripts, CI, README polish, and ADRs. Phase 6 added pluggable step handlers and
+the `HttpRequest` step. Phase 7 added end-to-end OpenTelemetry tracing and
+metrics with a Grafana dashboard.
 
 Development was AI-assisted under a strict protocol: a phased task backlog,
 an append-only progress log, and a decision record for every deviation from the
@@ -169,8 +220,7 @@ design. The decisions that shaped the system are published as the ADRs above;
 each commit references its task (`type(scope): message (task X.Y)`).
 
 **Deliberately out of scope:** authentication, exactly-once semantics
-(at-least-once + idempotency is the honest model), schema registry,
-metrics/tracing — logs-first observability via Elasticsearch was chosen for this run-based workload.
+(at-least-once + idempotency is the honest model), schema registry.
 
 ## License
 
