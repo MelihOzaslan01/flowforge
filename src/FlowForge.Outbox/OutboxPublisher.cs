@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using Confluent.Kafka;
+using FlowForge.Telemetry;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -17,6 +19,10 @@ public sealed class OutboxPublisher<TDbContext>(
 {
     private const int BatchSize = 100;
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(500);
+
+    // Counting pending rows every poll would double the query load; every 5 s is enough for a gauge.
+    private static readonly TimeSpan PendingCountInterval = TimeSpan.FromSeconds(5);
+    private long _lastPendingCount = Stopwatch.GetTimestamp();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -61,6 +67,13 @@ public sealed class OutboxPublisher<TDbContext>(
             }
 
             await db.SaveChangesAsync(ct);
+
+            if (Stopwatch.GetElapsedTime(_lastPendingCount) >= PendingCountInterval)
+            {
+                _lastPendingCount = Stopwatch.GetTimestamp();
+                FlowForgeTelemetry.SetOutboxPending(
+                    await db.OutboxMessages.CountAsync(message => message.PublishedAt == null, ct));
+            }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -74,6 +87,18 @@ public sealed class OutboxPublisher<TDbContext>(
 
     private async Task<bool> PublishMessageAsync(OutboxMessage message, CancellationToken ct)
     {
+        // Child of the span that wrote the event, so the time an event waited in the outbox
+        // shows up as the gap between that span and this one.
+        using var activity = FlowForgeTelemetry.StartFromTraceParent(
+            $"publish {message.EventType}",
+            ActivityKind.Producer,
+            ReadTraceParent(message));
+        activity?.SetTag("messaging.system", "kafka");
+        activity?.SetTag("messaging.destination.name", message.Topic ?? options.Value.Topic);
+        activity?.SetTag(FlowForgeTelemetry.Tags.EventType, message.EventType);
+        activity?.SetTag(FlowForgeTelemetry.Tags.MessageId, message.Id);
+        activity?.SetTag(FlowForgeTelemetry.Tags.RunId, message.AggregateId);
+
         try
         {
             await producer.ProduceAsync(
@@ -91,6 +116,7 @@ public sealed class OutboxPublisher<TDbContext>(
         catch (ProduceException<string, string> ex)
         {
             message.AttemptCount++;
+            activity.RecordException(ex);
             logger.LogError(
                 ex,
                 "Publishing outbox message {MessageId} failed for event {EventType}. Attempt {AttemptCount}.",
@@ -102,6 +128,7 @@ public sealed class OutboxPublisher<TDbContext>(
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             message.AttemptCount++;
+            activity.RecordException(ex);
             logger.LogError(
                 ex,
                 "Publishing outbox message {MessageId} failed for event {EventType}. Attempt {AttemptCount}.",
@@ -110,5 +137,13 @@ public sealed class OutboxPublisher<TDbContext>(
                 message.AttemptCount);
             return false;
         }
+    }
+
+    private static string? ReadTraceParent(OutboxMessage message)
+    {
+        return message.Payload.RootElement.TryGetProperty("traceParent", out var traceParent)
+            && traceParent.ValueKind == System.Text.Json.JsonValueKind.String
+                ? traceParent.GetString()
+                : null;
     }
 }

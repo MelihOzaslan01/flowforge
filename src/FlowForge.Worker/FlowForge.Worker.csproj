@@ -22,5 +22,6 @@
   <ItemGroup>
     <ProjectReference Include="..\FlowForge.Contracts\FlowForge.Contracts.csproj" />
     <ProjectReference Include="..\FlowForge.Outbox\FlowForge.Outbox.csproj" />
+    <ProjectReference Include="..\FlowForge.Telemetry\FlowForge.Telemetry.csproj" />
   </ItemGroup>
 </Project>

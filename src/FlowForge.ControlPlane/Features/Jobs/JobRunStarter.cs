@@ -2,6 +2,7 @@ using FlowForge.Contracts;
 using FlowForge.ControlPlane.Data;
 using FlowForge.ControlPlane.Features.Runs;
 using FlowForge.Outbox;
+using FlowForge.Telemetry;
 using Microsoft.EntityFrameworkCore;
 
 namespace FlowForge.ControlPlane.Features.Jobs;
@@ -51,6 +52,13 @@ public sealed class JobRunStarter(IDbContextFactory<ControlPlaneDbContext> dbFac
 
         var runId = Guid.NewGuid();
         var requestedAt = DateTimeOffset.UtcNow;
+
+        // Root of the run trace when started from the dashboard; a child of the HTTP span when
+        // started through the API. JobRunRequested picks this span up as its traceparent.
+        using var activity = FlowForgeTelemetry.ActivitySource.StartActivity($"start run {job.Name}");
+        activity?.SetTag(FlowForgeTelemetry.Tags.JobName, job.Name);
+        activity?.SetTag(FlowForgeTelemetry.Tags.RunId, runId);
+
         await using var tx = await db.Database.BeginTransactionAsync(ct);
 
         db.JobRuns.Add(new JobRun

@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="..\FlowForge.Contracts\FlowForge.Contracts.csproj" />
     <ProjectReference Include="..\FlowForge.Outbox\FlowForge.Outbox.csproj" />
+    <ProjectReference Include="..\FlowForge.Telemetry\FlowForge.Telemetry.csproj" />
   </ItemGroup>
 
   <ItemGroup>
@@ -12,6 +13,7 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="MudBlazor" Version="7.15.0" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" Version="1.20.2" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="9.0.4" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="6.9.0" />
   </ItemGroup>

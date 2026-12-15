@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Confluent.Kafka;
 using FlowForge.Contracts;
 using FlowForge.ControlPlane.Data;
+using FlowForge.Telemetry;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -77,9 +79,23 @@ public sealed class JobRunProjectionConsumer(
             return;
         }
 
+        if (envelope.EventType is not nameof(JobRunCompleted) and not nameof(JobRunFailed))
+        {
+            return;
+        }
+
+        // Closes the run trace: the last span shows when the ControlPlane saw the final status.
+        using var activity = FlowForgeTelemetry.StartFromTraceParent(
+            $"project {envelope.EventType}",
+            ActivityKind.Consumer,
+            envelope.TraceParent);
+        activity?.SetTag(FlowForgeTelemetry.Tags.EventType, envelope.EventType);
+        activity?.SetTag(FlowForgeTelemetry.Tags.MessageId, envelope.MessageId);
+
         if (envelope.EventType == nameof(JobRunCompleted))
         {
             var completed = envelope.DeserializePayload<JobRunCompleted>();
+            activity?.SetTag(FlowForgeTelemetry.Tags.RunId, completed.RunId);
             await MarkCompletedAsync(completed.RunId, envelope.OccurredAt, ct);
             return;
         }
@@ -87,6 +103,7 @@ public sealed class JobRunProjectionConsumer(
         if (envelope.EventType == nameof(JobRunFailed))
         {
             var failed = envelope.DeserializePayload<JobRunFailed>();
+            activity?.SetTag(FlowForgeTelemetry.Tags.RunId, failed.RunId);
             await MarkFailedAsync(failed.RunId, failed.FailedStep, envelope.OccurredAt, ct);
         }
     }
@@ -104,6 +121,8 @@ public sealed class JobRunProjectionConsumer(
         run.Status = "Completed";
         run.FinishedAt = finishedAt;
         await db.SaveChangesAsync(ct);
+        // Counted only on the transition, so a redelivered event is not counted twice.
+        FlowForgeTelemetry.RecordRunFinished("Completed");
     }
 
     private async Task MarkFailedAsync(Guid runId, int failedStep, DateTimeOffset finishedAt, CancellationToken ct)
@@ -120,5 +139,6 @@ public sealed class JobRunProjectionConsumer(
         run.FailedStep = failedStep;
         run.FinishedAt = finishedAt;
         await db.SaveChangesAsync(ct);
+        FlowForgeTelemetry.RecordRunFinished("Failed");
     }
 }

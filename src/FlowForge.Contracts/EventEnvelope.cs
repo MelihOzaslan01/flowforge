@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 
 namespace FlowForge.Contracts;
@@ -23,9 +24,18 @@ public sealed record EventEnvelope(
             messageId ?? Guid.NewGuid(),
             typeof(TPayload).Name,
             occurredAt ?? DateTimeOffset.UtcNow,
-            traceParent,
+            traceParent ?? CurrentTraceParent(),
             CurrentVersion,
             JsonSerializer.SerializeToElement(payload, ContractJson.Options));
+    }
+
+    // The envelope is what the outbox row stores and Kafka carries, so putting the trace
+    // context inside it links the transaction that created an event to whichever worker
+    // consumes it, however long the event waits in the outbox.
+    private static string? CurrentTraceParent()
+    {
+        var current = Activity.Current;
+        return current is { IdFormat: ActivityIdFormat.W3C } ? current.Id : null;
     }
 
     public TPayload DeserializePayload<TPayload>()

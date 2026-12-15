@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\FlowForge.Contracts\FlowForge.Contracts.csproj" />
+    <ProjectReference Include="..\FlowForge.Telemetry\FlowForge.Telemetry.csproj" />
   </ItemGroup>
 
   <ItemGroup>
