@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Confluent.Kafka;
 using FlowForge.Contracts;
 using FlowForge.Outbox;
+using FlowForge.Telemetry;
 using FlowForge.Worker.Data;
 using FlowForge.Worker.Steps;
 using Microsoft.EntityFrameworkCore;
@@ -254,6 +256,71 @@ public sealed class FlowForgeIntegrationTests(FlowForgeFixture fixture)
                 .SingleAsync(message => message.AggregateId == runId && message.EventType == nameof(JobRunFailed));
             var envelope = failed.Payload.Deserialize<EventEnvelope>(ContractJson.Options)!;
             Assert.Equal(2, envelope.DeserializePayload<JobRunFailed>().FailedStep);
+        }
+        finally
+        {
+            await host.StopAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Run_spans_share_one_trace_across_steps_outbox_and_kafka()
+    {
+        await fixture.ResetAsync();
+
+        var runId = Guid.NewGuid();
+        var spans = new System.Collections.Concurrent.ConcurrentQueue<Activity>();
+        using var listener = new ActivityListener
+        {
+            ShouldListenTo = source => source.Name == FlowForgeTelemetry.SourceName,
+            Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+            ActivityStopped = activity =>
+            {
+                if (Equals(activity.GetTagItem(FlowForgeTelemetry.Tags.RunId), runId))
+                {
+                    spans.Enqueue(activity);
+                }
+            }
+        };
+        ActivitySource.AddActivityListener(listener);
+
+        using var host = IntegrationTestHost.CreateWorkerHost(fixture);
+        try
+        {
+            await host.StartAsync();
+
+            // Stands in for the ControlPlane's "start run" span.
+            const string rootTraceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+            var steps = new[]
+            {
+                CreateStep(1, "ExtractData", durationMs: 10),
+                CreateStep(2, "TransformData", durationMs: 10),
+                CreateStep(3, "NotifyUsers", durationMs: 10)
+            };
+            var envelope = EventEnvelope.From(
+                new JobRunRequested(runId, Guid.NewGuid(), steps),
+                traceParent: $"00-{rootTraceId}-00f067aa0ba902b7-01");
+
+            using (var producer = fixture.CreateProducer())
+            {
+                await ProduceAsync(producer, envelope, runId);
+                producer.Flush(TimeSpan.FromSeconds(10));
+            }
+
+            // Wait for the last outbox publish, the final span this host produces for the run.
+            await WaitUntilAsync(() => Task.FromResult(spans.Any(span =>
+                span.DisplayName == $"publish {nameof(JobRunCompleted)}")), TimeSpan.FromSeconds(60));
+
+            var stepSpans = spans.Where(span => span.DisplayName.StartsWith("step ", StringComparison.Ordinal)).ToList();
+            Assert.Equal(
+                [1, 2, 3],
+                stepSpans.Select(span => (int)span.GetTagItem(FlowForgeTelemetry.Tags.StepNo)!).Order());
+            Assert.Contains(spans, span => span.DisplayName == $"process {nameof(JobRunRequested)}");
+            Assert.Equal(2, spans.Count(span => span.DisplayName == $"process {nameof(StepCompleted)}"));
+            Assert.Equal(2, spans.Count(span => span.DisplayName == $"publish {nameof(StepCompleted)}"));
+
+            // Every hop (consume, step, outbox publish, next consume) stayed in the caller's trace.
+            Assert.All(spans, span => Assert.Equal(rootTraceId, span.TraceId.ToHexString()));
         }
         finally
         {
